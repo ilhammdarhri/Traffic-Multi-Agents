@@ -109,6 +109,8 @@ class Corridor:
         for start_t, v in self.vehicles:
             if t >= start_t and not v.done:
                 v.step({"t": t, "signals": signals})
+        if any(getattr(v, "busy", False) for _, v in self.vehicles):
+            self._settle()                      # Contract Net messages delivered before the clock moves
         for i, c in enumerate(self.carrefours):          # platoon vehicles reaching the stop line now
             arriving = self._inflight[i].pop(t, 0)
             if arriving:

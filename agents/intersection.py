@@ -15,6 +15,10 @@ Knowledge base (optional) supplies:
         "boost_weight" (bus)               -> heavier weight in the next decision only
 Without a knowledge base, priority requests are ignored.
 
+Contract Net Protocol (emergency vehicles in "cnp" mode): the intersection agent is a CONTRACTOR.
+It answers a call for proposals on traffic/cnp/cfp with a bid (feasible, cost) or a refusal,
+and performs the preemption when its bid is awarded on traffic/cnp/award.
+
 Ties (the utility is flat when both queues stay positive) are broken in favour of
 the split closest to proportional to the green each phase needs (GreenGame.ordered_splits).
 """
@@ -54,6 +58,14 @@ class IntersectionAgent(UtilityAgent):
         self.state = {"queues": {}, "functions": {}}
         mqtt.subscribe(topics.queue(carrefour, "+"), self._on_queue, kind="queue")
         mqtt.subscribe(topics.PRIORITY_REQUEST, self._on_priority, kind="priority")
+        # Rules are read once here: the ontology (sqlite) must not be queried from the broker's
+        # callback thread, which is a different thread from the one that built it.
+        lookup = getattr(kb, "priority_rule", None)
+        self._rules = {k: lookup(k) for k in ("emergency", "bus")} if lookup else {}
+        self.contracts = []                         # Contract Net: awards received (accept / reject)
+        self._bids = {}                             # task id -> phase of the bid we made
+        mqtt.subscribe(topics.CNP_CFP, self._on_cfp, kind="cnp")
+        mqtt.subscribe(topics.CNP_AWARD, self._on_award, kind="cnp")
         self.strategy.attach(self)                  # e.g. consensus subscribes to its neighbours
 
     # --- perception -------------------------------------------------------
@@ -68,13 +80,49 @@ class IntersectionAgent(UtilityAgent):
         v = message.valeur
         if self.kb is None or not isinstance(v, dict) or v.get("carrefour") != self.carrefour:
             return
-        phase, rule = v.get("phase"), self.kb.priority_rule(v.get("kind"))
+        phase, rule = v.get("phase"), self._rules.get(v.get("kind"))
         if phase not in PHASES or rule is None:
             return
         if rule["action"] == "preempt":
             self._preempt(phase, v.get("eta_s", 0))
         elif rule["action"] == "boost_weight":
             self._boosts[phase] = max(self._boosts.get(phase, 1.0), rule["weight_factor"])
+
+    # --- Contract Net Protocol: this agent is a contractor -----------------------------
+    def _on_cfp(self, topic, message):
+        """Call for proposals from an emergency vehicle (manager). Every intersection answers:
+        the one concerned bids (feasibility + cost), the others refuse."""
+        v = message.valeur
+        if not isinstance(v, dict) or "task_id" not in v:
+            return
+        phase = v.get("phase")
+        rule = self._rules.get(v.get("kind"))
+        reply = {"task_id": v["task_id"], "bidder": self.carrefour}
+        if (v.get("carrefour") != self.carrefour or phase not in PHASES
+                or rule is None or rule["action"] != "preempt"):
+            reply.update(bid="refuse", reason="task not for this intersection")
+        else:
+            lead = config.LOST_PER_PHASE + EMERGENCY_MARGIN_S
+            duration = lead + EMERGENCY_HOLD_S
+            other = SIDE if phase == AVENUE else AVENUE
+            eta = v.get("eta_s", 0)
+            reply.update(bid="propose", feasible=eta >= lead,       # green must be shown in time
+                         cost=self.queues.get(other, 0) * duration,  # vehicle-seconds held for the others
+                         eta_s=eta)
+            self._bids[v["task_id"]] = phase
+        self.mqtt.publish(topics.CNP_PROPOSE, Message(source=self.agent_id, valeur=reply, unite="bid"), "cnp")
+
+    def _on_award(self, topic, message):
+        """The manager accepts or rejects our bid; on accept we perform the task (preemption)."""
+        v = message.valeur
+        if not isinstance(v, dict) or v.get("carrefour") != self.carrefour or v.get("task_id") not in self._bids:
+            return
+        phase = self._bids.pop(v["task_id"])
+        self.contracts.append({"task": v["task_id"], "decision": v.get("decision"), "at": self.now})
+        if v.get("decision") == "accept":
+            self._preempt(phase, v.get("eta_s", 0))
+            done = {"task_id": v["task_id"], "carrefour": self.carrefour, "status": "scheduled"}
+            self.mqtt.publish(topics.CNP_INFORM, Message(source=self.agent_id, valeur=done, unite="inform"), "cnp")
 
     def _preempt(self, phase, eta_s):
         """Rule: emergency vehicle approaching => priority green on its phase, timed so

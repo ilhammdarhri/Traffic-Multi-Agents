@@ -164,6 +164,49 @@ def q3_priority(seeds, kb, demands=("normal", "peak"), n_starts=8, log=print):
     return rows
 
 
+def q3_cnp(seeds, kb, demands=("normal", "peak"), n_starts=3, log=print):
+    """Q3 with the Contract Net Protocol: same ambulance, same starts, `direct` request versus
+    `cnp` (manager = ambulance, contractors = intersections). Third case: contractor c2 is dead
+    from the start, so its task gets no bid."""
+    rows = []
+    for demand in demands:
+        rates = config.ARRIVALS[demand]
+        for seed in range(seeds):
+            for k in range(n_starts):
+                start = 900 + 11 * k + 3 * seed
+                for case, protocol, dead in (("alive", "direct", None), ("alive", "cnp", None),
+                                             ("c2 dead", "cnp", "carrefour2")):
+                    cor = Corridor(rates=rates, offsets=initial_offsets("centralized", seed), seed=seed,
+                                   kb=kb, strategy="consensus")
+                    ev = EmergencyVehicleAgent("ev1", ROUTE, cor.broker.client("ev1"), first_eta=40,
+                                               protocol=protocol)
+                    cor.add_vehicle(ev, start_t=start)
+                    if dead:
+                        cor.crash_agent(dead)
+                    cor.run(start + 250)
+                    msgs = sum(1 for t, _ in cor.broker.log if t.startswith("traffic/cnp/"))
+                    rows.append({"demand": demand, "seed": seed, "start": start, "case": case,
+                                 "protocol": protocol, "ev_delay": ev.total_delay,
+                                 "others_wait": cor.mean_wait(), "cnp_messages": msgs,
+                                 "tasks_awarded": sum(c["outcome"] == "awarded" for c in ev.contracts),
+                                 "tasks_failed": sum(c["outcome"] != "awarded" for c in ev.contracts)})
+        log(f"  q3 cnp {demand}")
+    return rows
+
+
+def q3_cnp_summary(rows):
+    out = []
+    keys = list(dict.fromkeys((r["demand"], r["case"], r["protocol"]) for r in rows))
+    for demand, case, protocol in keys:
+        g = [r for r in rows if (r["demand"], r["case"], r["protocol"]) == (demand, case, protocol)]
+        m = lambda key: sum(r[key] for r in g) / len(g)
+        out.append({"demand": demand, "case": case, "protocol": protocol, "n": len(g),
+                    "ev_delay": m("ev_delay"), "others_wait": m("others_wait"),
+                    "cnp_messages": m("cnp_messages"), "tasks_awarded": m("tasks_awarded"),
+                    "tasks_failed": m("tasks_failed")})
+    return out
+
+
 def q3_summary(rows):
     out = []
     for demand in dict.fromkeys(r["demand"] for r in rows):
@@ -221,6 +264,15 @@ def run_q3(a):
         print(f"  {r['demand']:6s} EV delay {r['ev_delay_off']:5.1f} s -> {r['ev_delay_on']:4.1f} s   "
               f"others {r['others_wait_off']:.1f} -> {r['others_wait_on']:.1f} s "
               f"({r['cost_for_others_pct']:+.1f} %)")
+    cnp = q3_cnp(min(a.seeds, 10), KnowledgeBase())
+    write_csv(f"{a.out}/q3_cnp.csv", cnp)
+    cnp_summary = q3_cnp_summary(cnp)
+    write_csv(f"{a.out}/q3_cnp_summary.csv", cnp_summary)
+    print("\nQ3 with the Contract Net Protocol (manager = ambulance, contractors = intersections):")
+    for r in cnp_summary:
+        print(f"  {r['demand']:6s} {r['case']:8s} {r['protocol']:6s} EV delay {r['ev_delay']:5.1f} s  "
+              f"others {r['others_wait']:.2f} s  tasks awarded {r['tasks_awarded']:.1f} failed {r['tasks_failed']:.1f}  "
+              f"cnp messages {r['cnp_messages']:.0f}")
 
 
 def main(argv=None):

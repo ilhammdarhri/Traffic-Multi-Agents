@@ -1,0 +1,7 @@
+demand,case,protocol,n,ev_delay,others_wait,cnp_messages,tasks_awarded,tasks_failed
+normal,alive,direct,30,0.0,17.533856664953994,0.0,0.0,0.0
+normal,alive,cnp,30,0.0,17.533856664953994,18.0,3.0,0.0
+normal,c2 dead,cnp,30,18.3,20.959329404862267,13.0,2.0,1.0
+peak,alive,direct,30,0.0,42.78834700569428,0.0,0.0,0.0
+peak,alive,cnp,30,0.0,42.78834700569428,18.0,3.0,0.0
+peak,c2 dead,cnp,30,18.3,46.520097919905226,13.0,2.0,1.0

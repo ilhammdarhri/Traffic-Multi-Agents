@@ -16,7 +16,7 @@ Python 3.8 or newer and an MQTT broker on `localhost:1883`.
 ```bash
 brew install mosquitto && brew services start mosquitto      # macOS; or: mosquitto -v
 pip install -r requirements.txt
-python -m pytest -q tests          # 223 tests; the 6 that need the broker are skipped without it
+python -m pytest -q tests          # 233 tests; the 7 that need the broker are skipped without it
 ```
 
 Only the real-broker run needs Mosquitto; everything else runs in-process (see *Two brokers* below).
@@ -49,6 +49,7 @@ Everything is seeded: the same command gives the same files. Parameters live in 
   default 0.4). If an agent dies after it has announced its offset, its neighbours keep it as an anchor and
   the wave survives (mean wait +0.4 to +1 s). If it dies before ever speaking, nobody can align with it.
 - **Q3.** Preemption removes the emergency vehicle's delay (15 s → 0 s) for +0.9 to +2.3 % mean wait of the others.
+  It runs either as a direct request or as a **Contract Net** negotiation (below); both give identical results.
 
 ## Visual replay
 
@@ -76,6 +77,18 @@ can be shown side by side. All cases use seed 17, so the same vehicles arrive in
   per cycle, smooth shifts of the next cycle's green, timeout after 50 iterations.
 * **Knowledge base** (`kb/`): OWL ontology (Owlready2, no reasoner) with phase weights, events, priority rules
   and the fallback plan. See `kb/README.md`.
+* **Contract Net Protocol** (`agents/vehicles.py`, `agents/intersection.py`): for emergency vehicles started with
+  `protocol="cnp"`, the ambulance is the **manager** and the three intersection agents are the **contractors**.
+  For each stop line the manager announces the task *give me green here at this ETA* (`cfp`); every
+  intersection answers (`propose`), the one concerned with a bid `(feasible, cost)` where feasible means the green
+  can be shown in time and cost is the vehicle-seconds held for the conflicting phase, the others with a
+  refusal. One tick later the manager keeps the **feasible bid of lowest cost** (optional cap `max_cost`),
+  sends `award` accept / reject, and the winner performs the preemption and reports it (`inform`). A task with
+  no bid (crashed contractor) fails and the ambulance drives on. Buses keep the plain priority announcement,
+  because a bus boost is information, not a task. `python -m sim.studies q3` also writes `results/q3_cnp.csv`:
+  CNP and the direct request give the same ambulance delay and the same mean wait of the others (0.0 s; 17.5 s
+  normal, 42.8 s peak), 18 CNP messages per ambulance run (3 tasks × cfp + 3 replies + award + inform); with
+  the intersection `carrefour2` dead from the start its task gets no bid (ambulance delay 18.3 s).
 * **Failures**: Last Will (`offline`) of a neighbour, actuator watchdog (3 cycles without plan → fixed-time
   plan 50/30), stale-sensor fallback in the intersection agent.
 
@@ -90,6 +103,10 @@ can be shown side by side. All cases use seed 17, so the same vehicles arrive in
 | `traffic/{c}/signal/shift` | offset correction (consensus) | 2 | no |
 | `traffic/{c}/offset/{id}` | offset at a consensus iteration | 1 | no |
 | `traffic/priority/request` | emergency / bus request | 2 | no |
+| `traffic/cnp/cfp` | Contract Net: call for proposals (manager) | 2 | no |
+| `traffic/cnp/propose` | Contract Net: bid or refusal (contractor) | 2 | no |
+| `traffic/cnp/award` | Contract Net: accept / reject a bid (manager) | 2 | no |
+| `traffic/cnp/inform` | Contract Net: task performed (contractor) | 2 | no |
 | `sma/agent/{id}/statut` | `online` / `offline` (Last Will) | 1 | yes |
 
 Every payload is JSON: `{"ts": ..., "source": ..., "valeur": ..., "unite": ...}` (`sim/message.py`).

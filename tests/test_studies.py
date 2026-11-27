@@ -40,3 +40,13 @@ def test_q3_priority_removes_emergency_delay():
     s = q3_summary(rows)[0]
     assert s["ev_delay_off"] > 5 and s["ev_delay_on"] < 0.25 * s["ev_delay_off"]
     assert s["cost_for_others_pct"] < 15
+
+
+def test_q3_cnp_matches_direct_and_reports_failed_tasks():
+    from sim.studies import q3_cnp, q3_cnp_summary
+    rows = q3_cnp(1, KnowledgeBase(), demands=("normal",), n_starts=2, log=lambda *_: None)
+    s = {(r["case"], r["protocol"]): r for r in q3_cnp_summary(rows)}
+    assert s[("alive", "cnp")]["ev_delay"] == s[("alive", "direct")]["ev_delay"] == 0
+    assert s[("alive", "cnp")]["others_wait"] == s[("alive", "direct")]["others_wait"]
+    assert s[("alive", "cnp")]["tasks_awarded"] == 3 and s[("alive", "cnp")]["cnp_messages"] == 18
+    assert s[("c2 dead", "cnp")]["tasks_failed"] == 1
