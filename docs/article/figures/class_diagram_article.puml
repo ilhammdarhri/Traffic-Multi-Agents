@@ -1,0 +1,100 @@
+@startuml class_diagram_article
+' Compact class diagram for the article (spans the two columns of the IEEE template).
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 13
+skinparam ArrowColor #444444
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #444444
+}
+skinparam nodesep 25
+skinparam ranksep 38
+hide empty members
+hide circle
+
+abstract class Agent {
+  agent_id, state
+  update_state(obs)
+  {abstract} decide()
+  act(action)
+}
+abstract class UtilityAgent {
+  {abstract} utility(a)
+  decide(): argmax U(a)
+}
+class IntersectionAgent {
+  strategy, offset
+  decide_cycle()
+}
+class ApproachAgent {
+  sense()
+}
+class PriorityVehicleAgent {
+  route, eta, protocol
+}
+class EmergencyVehicleAgent
+class BusAgent
+class UtilityFunction {
+  weight, arrival_rate, q0
+  U(g) = 100 - w.Q(g)
+}
+abstract class CoordinationStrategy {
+  {abstract} choose_split(game)
+  coordinate_offsets()
+}
+class SelfishStrategy
+class NashStrategy
+class CentralizedStrategy
+class ConsensusStrategy
+class OffsetConsensus {
+  gain, max_iter
+  update(own_offset)
+}
+class GreenGame {
+  nash_bargaining_split()
+  social_optimum_split()
+  price_of_anarchy()
+}
+class KnowledgeBase {
+  weight(), priority_rule()
+  fallback_plan()
+}
+class Sensor {
+  publish()
+}
+class Actuator {
+  tick()
+}
+class MqttClient {
+  publish(), subscribe()
+  crash()
+}
+class Message {
+  ts, source, valeur, unite
+}
+
+Agent <|-- UtilityAgent
+UtilityAgent <|-- IntersectionAgent
+Agent <|-- ApproachAgent
+Agent <|-- PriorityVehicleAgent
+PriorityVehicleAgent <|-- EmergencyVehicleAgent
+PriorityVehicleAgent <|-- BusAgent
+CoordinationStrategy <|-- SelfishStrategy
+CoordinationStrategy <|-- NashStrategy
+CoordinationStrategy <|-- CentralizedStrategy
+NashStrategy <|-- ConsensusStrategy
+
+IntersectionAgent "1" *-- "2" UtilityFunction
+IntersectionAgent "1" o-- "1" CoordinationStrategy
+CoordinationStrategy ..> GreenGame
+ConsensusStrategy "1" *-- "1" OffsetConsensus
+GreenGame "1" o-- "2" UtilityFunction
+Agent "1" --> "0..1" KnowledgeBase : queries
+Agent "1" --> "0..1" MqttClient
+ApproachAgent "1" *-- "1" Sensor
+Sensor --> MqttClient
+Actuator --> MqttClient
+MqttClient ..> Message
+@enduml

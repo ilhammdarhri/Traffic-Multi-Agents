@@ -1,0 +1,267 @@
+@startuml class_diagram
+' Class diagram of the multi-agent traffic-signal system (subject 11).
+' Every class, attribute and method below exists in the code of this repository.
+title Multi-agent traffic-signal control: class diagram
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam ArrowColor #444444
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #444444
+  BackgroundColor<<abstract>> #F2F2F2
+}
+skinparam package {
+  BorderColor #AAAAAA
+  FontStyle bold
+}
+hide empty members
+
+package "agents" {
+  abstract class Agent {
+    + agent_id : str
+    + mqtt : MqttClient
+    + kb : KnowledgeBase
+    + state : dict
+    + last_action
+    + update_state(observation)
+    + {abstract} decide() : action
+    + act(action)
+    + step(observation) : action
+  }
+  abstract class UtilityAgent {
+    + {abstract} feasible_actions() : iterable
+    + {abstract} utility(action) : float
+    + decide() : action
+  }
+  note bottom of UtilityAgent
+    decide() = argmax over
+    feasible_actions() of utility(a)
+  end note
+  class IntersectionAgent {
+    + carrefour : str
+    + position : int
+    + offset : float
+    + neighbors : dict
+    + strategy : CoordinationStrategy
+    + queues : dict
+    + preemptions : list
+    + contracts : list
+    + weight(phase) : float
+    + forecast(phase) : UtilityFunction
+    + game() : GreenGame
+    + decide_cycle(t)
+    + degraded() : bool
+    + fallback_split()
+  }
+  class ApproachAgent {
+    + carrefour : str
+    + direction : str
+    + read_fn : callable
+    + sense() : int
+  }
+  class PriorityVehicleAgent {
+    + route : list
+    + eta : float
+    + priority : bool
+    + protocol : "direct" | "cnp"
+    + contracts : list
+    + done : bool
+    + total_delay : float
+  }
+  class EmergencyVehicleAgent {
+    KIND = "emergency"
+  }
+  class BusAgent {
+    KIND = "bus"
+  }
+  class UtilityFunction <<frozen dataclass>> {
+    + weight : float
+    + arrival_rate : float
+    + q0 : float
+    + cycle : float
+    + saturation : float
+    + base : float = 100
+    + predicted_queue(g) : float
+    + __call__(g) : float
+    + required_green() : float
+    + updated(**changes)
+  }
+}
+
+package "coordination" {
+  class GreenGame {
+    + phases : tuple
+    + functions : tuple
+    + budget : int = 80
+    + g_min : int = 10
+    + payoffs(split)
+    + welfare(split)
+    + allocate(requests)
+    + selfish_split()
+    + nash_equilibria()
+    + nash_bargaining_split()
+    + social_optimum_split()
+    + price_of_anarchy() : float
+    + price_of_stability() : float
+  }
+  abstract class CoordinationStrategy {
+    + name : str
+    + attach(agent)
+    + {abstract} choose_split(game)
+    + coordinate_offsets(agent)
+  }
+  class SelfishStrategy
+  class NashStrategy
+  class CentralizedStrategy
+  class ConsensusStrategy {
+    + options : dict
+    + node : OffsetConsensus
+  }
+  class OffsetConsensus {
+    + position : int
+    + neighbors : dict
+    + gain : float = 0.4
+    + eps : float = 0.5
+    + max_iter : int = 50
+    + max_shift : int = 10
+    + aligned : dict
+    + offline : set
+    + iteration : int
+    + converged : bool
+    + timed_out : bool
+    + receive(neighbor, offset)
+    + mark_offline(neighbor)
+    + mark_online(neighbor)
+    + ready() : bool
+    + update(own_offset) : shift
+  }
+}
+
+package "kb" {
+  class KnowledgeBase {
+    + onto : Ontology (traffic.owl)
+    + weight(carrefour, phase) : float
+    + has_bus_lane(carrefour, phase) : bool
+    + fallback_plan(carrefour) : dict
+    + constraints() : dict
+    + priority_rule(kind) : dict
+    + active_events(t) : list
+    + arrival_factor(carrefour, phase, t) : float
+  }
+}
+
+package "devices" {
+  class Sensor {
+    + carrefour : str
+    + direction : str
+    + read_fn : callable
+    + source : str
+    + publish() : Message
+  }
+  class Actuator {
+    + carrefour : str
+    + fallback_plan : dict
+    + plan_timeout : float
+    + fallback_active : bool
+    + preemptions : int
+    + tick()
+  }
+}
+
+package "communication" {
+  class Message <<dataclass>> {
+    + ts : str
+    + source : str
+    + valeur : object
+    + unite : str
+    + validate()
+    + to_json() : str
+    + {static} from_json(payload)
+  }
+  class MqttClient {
+    + agent_id : str
+    + host : str
+    + port : int = 1883
+    + keepalive : int
+    + connect()
+    + disconnect()
+    + crash()
+    + publish(topic, message, kind)
+    + subscribe(pattern, callback, kind)
+    + publish_status(state)
+  }
+  class RealBroker {
+    + host : str
+    + port : int
+    + settle()
+    + clear_retained()
+    + client(agent_id) : MqttClient
+  }
+  class LoopbackBroker {
+    + retained : dict
+    + log : list
+    + client(agent_id) : LoopbackClient
+    + route(topic, payload, retain, kind)
+  }
+  class LoopbackClient {
+    + publish(topic, message, kind)
+    + subscribe(pattern, callback, kind)
+    + crash()
+  }
+}
+
+package "simulation" {
+  class IntersectionSim {
+    + carrefour : str
+    + cycle : int = 90
+    + plan : dict
+    + set_plan(plan)
+    + shift_next_cycle(delta)
+    + preempt(phase, duration, delay)
+    + current_signal() : str
+  }
+}
+
+' --- inheritance -------------------------------------------------
+Agent <|-- UtilityAgent
+UtilityAgent <|-- IntersectionAgent
+Agent <|-- ApproachAgent
+Agent <|-- PriorityVehicleAgent
+PriorityVehicleAgent <|-- EmergencyVehicleAgent
+PriorityVehicleAgent <|-- BusAgent
+CoordinationStrategy <|-- SelfishStrategy
+CoordinationStrategy <|-- NashStrategy
+CoordinationStrategy <|-- CentralizedStrategy
+NashStrategy <|-- ConsensusStrategy
+
+' --- agents ------------------------------------------------------
+Agent "1" --> "0..1" MqttClient : publishes /\nsubscribes
+Agent "1" --> "0..1" KnowledgeBase : queries
+IntersectionAgent "1" *-- "2" UtilityFunction : one per phase\n(avenue, side)
+IntersectionAgent "1" o-- "1" CoordinationStrategy : strategy
+IntersectionAgent "1" ..> "1" GreenGame : builds each cycle
+IntersectionAgent "1" -- "0..2" IntersectionAgent : neighbours
+ApproachAgent "1" *-- "1" Sensor
+
+' --- coordination ------------------------------------------------
+GreenGame "1" o-- "2" UtilityFunction
+CoordinationStrategy ..> GreenGame : choose_split(game)
+ConsensusStrategy "1" *-- "1" OffsetConsensus
+
+' --- devices and communication -----------------------------------
+Sensor "1" --> "1" MqttClient
+Actuator "1" --> "1" MqttClient
+Actuator "1" --> "1" IntersectionSim : applies plans to
+MqttClient ..> Message : creates / parses
+LoopbackClient ..> Message
+RealBroker "1" *-- "*" MqttClient
+LoopbackBroker "1" *-- "*" LoopbackClient
+
+' --- simulation --------------------------------------------------
+
+note "MqttClient and LoopbackClient expose the same\npublish / subscribe / crash interface, so an agent\nruns unchanged on a real Mosquitto broker\nor on the in-process broker." as N1
+MqttClient .. N1
+LoopbackClient .. N1
+@enduml
