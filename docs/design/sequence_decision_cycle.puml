@@ -1,0 +1,60 @@
+@startuml sequence_decision_cycle
+title One decision cycle: from the queue measure to the green plan
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam ArrowColor #444444
+skinparam ParticipantBorderColor #444444
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam SequenceLifeLineBorderColor #888888
+skinparam sequenceGroupBorderColor #777777
+skinparam maxMessageSize 210
+autonumber "<b>0"
+
+participant "ApproachAgent\n+ Sensor" as AA
+participant "MQTT broker\n(Mosquitto)" as B
+participant "IntersectionAgent\ncarrefour2" as IA
+participant "KnowledgeBase" as KB
+participant "Strategy +\nGreenGame" as ST
+participant "Neighbours\ncarrefour1, 3" as NB
+participant "Actuator\ncarrefour2" as AC
+
+== 1. Measure ==
+AA -> AA : measure queue Q (loop detector)
+AA -> B : PUBLISH traffic/carrefour2/approach/avenue/queue\nQoS 0 · {ts, source, valeur=14, unite="vehicules"}
+B -> IA : deliver (subscription traffic/carrefour2/approach/+/queue)
+
+== 2. Update the state and read the knowledge ==
+IA -> IA : update_state(queues)\nS_t = Model(S_t-1, O_t, A_t-1)
+IA -> KB : weight(carrefour, phase), active_events(t),\nfallback_plan, priority rules
+KB --> IA : w_k, event factors on the arrival rate λ_k
+
+== 3. Utilities and decision ==
+IA -> IA : forecast(phase): UtilityFunction(w_k, λ_k, q0)\nU_k(g) = 100 - w_k · Q_k(g) for avenue and side
+IA -> ST : choose_split(game)
+ST -> ST : Nash bargaining from the selfish outcome\n(or optimum / selfish, per scenario)
+ST --> IA : (g_avenue, g_side), g_avenue + g_side = 80 s, each ≥ 10 s
+
+== 4. Command ==
+IA -> B : PUBLISH traffic/carrefour2/signal/plan\nQoS 1 · retained · {avenue: g1, side: g2}
+B -> AC : deliver plan (applied from the next cycle)
+AC -> B : PUBLISH traffic/carrefour2/signal/etat\nQoS 1 · retained · phase really displayed
+B -> IA : deliver (state of the light)
+
+== 5. Consensus on the offsets (one iteration per cycle) ==
+loop until convergence or timeout
+  IA -> IA : OffsetConsensus.update(own_offset)\nΔ = round(clip(α · Σ wrap(a_j - a_i), ±10 s))
+  IA -> B : PUBLISH traffic/carrefour2/offset/ia-carrefour2\nQoS 1 · {offset, cycle}
+  B -> NB : deliver (they subscribe to traffic/carrefour2/offset/+)
+  NB -> B : PUBLISH their own offsets
+  B -> IA : deliver (traffic/carrefour1/offset/+ and carrefour3)
+  alt |Δ| < 0.5 s during 2 consecutive rounds
+    IA -> IA : converged = true (green wave reached)
+  else iteration ≥ 50 (maximum delay exceeded)
+    IA -> IA : timed_out = true, shift = 0
+  else still converging
+    IA -> B : PUBLISH traffic/carrefour2/signal/shift\nQoS 2 · {shift_s: Δ}
+    B -> AC : deliver shift (next avenue green is stretched, no phase jump)
+  end
+end
+@enduml

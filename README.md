@@ -16,7 +16,7 @@ Python 3.8 or newer and an MQTT broker on `localhost:1883`.
 ```bash
 brew install mosquitto && brew services start mosquitto      # macOS; or: mosquitto -v
 pip install -r requirements.txt
-python -m pytest -q tests          # 237 tests; the 7 that need the broker are skipped without it
+python -m pytest -q tests          # 239 tests; the 7 that need the broker are skipped without it
 ```
 
 Only the real-broker run needs Mosquitto; everything else runs in-process (see *Two brokers* below).
@@ -139,7 +139,7 @@ message has been delivered before the clock moves on). Both give identical resul
 | `sim/` | simulator, MQTT client, sensors and actuators, brokers, metrics, experiments, studies, figures, trace recorder and replay page |
 | `tests/` | unit and integration tests |
 | `results/` | CSV results and `figures/` |
-| `docs/design/` | design dossier: UML class diagram (PlantUML source and PNG). See its README |
+| `docs/design/` | design dossier: UML class diagram and two sequence diagrams (PlantUML sources and PNG). See its README |
 | `docs/article/figures/` | figures of the article |
 
 ## Team

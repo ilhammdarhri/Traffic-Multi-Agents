@@ -1,0 +1,56 @@
+@startuml sequence_agent_failure
+title Error case: an agent disconnects during the consensus
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam ArrowColor #444444
+skinparam ParticipantBorderColor #444444
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam SequenceLifeLineBorderColor #888888
+skinparam sequenceGroupBorderColor #777777
+skinparam maxMessageSize 210
+autonumber "<b>0"
+
+participant "IntersectionAgent\ncarrefour2 (fails)" as C2
+participant "MQTT broker\n(Mosquitto)" as B
+participant "IntersectionAgent\ncarrefour1 (neighbour)" as C1
+participant "Actuator\ncarrefour2" as AC
+
+== Normal operation ==
+C2 -> B : CONNECT with Last Will:\ntopic sma/agent/ia-carrefour2/statut, payload "offline", QoS 1, retained
+C2 -> B : PUBLISH sma/agent/ia-carrefour2/statut = "online" (retained)
+B -> C1 : deliver (subscription sma/agent/+/statut)
+loop each cycle
+  C2 -> B : PUBLISH traffic/carrefour2/offset/ia-carrefour2 (QoS 1)
+  B -> C1 : deliver, C1 stores the aligned offset of carrefour2
+  C2 -> B : PUBLISH traffic/carrefour2/signal/plan (QoS 1, retained)
+  B -> AC : deliver plan
+end
+
+== The agent dies ==
+C2 -[#red]x B : connection lost, no DISCONNECT
+note right of C2 : The actuator is a separate device:\nit keeps cycling on the last plan.
+B -> B : keep-alive expires (about 1.5 × keepalive)
+B -> C1 : PUBLISH sma/agent/ia-carrefour2/statut = "offline"\n(the Last Will, QoS 1, retained)
+C1 -> C1 : OffsetConsensus.mark_offline("carrefour2")
+
+alt carrefour2 had spoken before
+  C1 -> C1 : keep its last offset as a fixed anchor,\nthe consensus goes on (wave survives)
+else carrefour2 never spoke
+  C1 -> C1 : exclude it: ready() ignores it\n(nobody can align with it)
+end
+
+== Actuator watchdog ==
+loop every second
+  AC -> AC : tick(): no valid plan for 3 cycles (270 s)?
+end
+AC -> AC : set_plan(fallback 50 s avenue / 30 s side), fallback_active = true
+AC -> B : PUBLISH traffic/carrefour2/signal/etat (QoS 1, retained)
+
+== Recovery ==
+C2 -> B : CONNECT again, PUBLISH sma/agent/ia-carrefour2/statut = "online" (retained)
+B -> C1 : deliver
+C1 -> C1 : OffsetConsensus.mark_online("carrefour2"), consensus converges again
+C2 -> B : PUBLISH traffic/carrefour2/signal/plan (the actuator leaves the fallback plan)
+B -> AC : deliver plan
+@enduml
