@@ -87,3 +87,30 @@ def test_sequence_diagram_matches_the_mqtt_contract(name):
         if qos is not None:
             assert qos == topics.QOS[kind], f"{topic}: QoS {qos} drawn, {topics.QOS[kind]} in the code"
             assert retained == topics.RETAINED[kind], f"{topic}: retained flag differs from the code"
+
+
+# --- MQTT specification page ------------------------------------------------------------------
+def test_mqtt_specification_matches_topics_py():
+    from sim import topics
+    text = (DESIGN / "mqtt_specification.md").read_text()
+    rows = {}
+    for line in text.splitlines():
+        cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")]
+        if len(cells) == 6 and cells[0].startswith(("traffic/", "sma/")):
+            rows[cells[0]] = (int(cells[3]), cells[4] == "yes")
+    expected = {
+        "traffic/{c}/approach/{dir}/queue": "queue", "traffic/{c}/signal/plan": "plan",
+        "traffic/{c}/signal/etat": "etat", "traffic/{c}/signal/preempt": "preempt",
+        "traffic/{c}/signal/shift": "shift", "traffic/{c}/offset/{id}": "offset",
+        "traffic/priority/request": "priority", "traffic/cnp/cfp": "cnp", "traffic/cnp/propose": "cnp",
+        "traffic/cnp/award": "cnp", "traffic/cnp/inform": "cnp", "sma/agent/{id}/statut": "status"}
+    assert set(rows) == set(expected)
+    for topic, kind in expected.items():
+        assert rows[topic] == (topics.QOS[kind], topics.RETAINED[kind]), topic
+
+
+def test_message_schema_file_is_the_one_of_the_code():
+    import json
+    from sim.message import JSON_SCHEMA
+    on_disk = json.loads((DESIGN / "message.schema.json").read_text())
+    assert all(on_disk[k] == v for k, v in JSON_SCHEMA.items())

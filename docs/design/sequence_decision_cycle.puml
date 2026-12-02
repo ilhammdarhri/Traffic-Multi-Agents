@@ -39,7 +39,7 @@ ST --> IA : (g_avenue, g_side), g_avenue + g_side = 80 s, each ≥ 10 s
 IA -> B : PUBLISH traffic/carrefour2/signal/plan\nQoS 1 · retained · {avenue: g1, side: g2}
 B -> AC : deliver plan (applied from the next cycle)
 AC -> B : PUBLISH traffic/carrefour2/signal/etat\nQoS 1 · retained · phase really displayed
-B -> IA : deliver (state of the light)
+note over B : etat is retained for monitors and late joiners\n(no agent of the loop subscribes to it)
 
 == 5. Consensus on the offsets (one iteration per cycle) ==
 loop until convergence or timeout

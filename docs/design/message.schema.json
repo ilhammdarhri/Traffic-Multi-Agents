@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Message",
+  "type": "object",
+  "required": [
+    "ts",
+    "source",
+    "valeur",
+    "unite"
+  ],
+  "properties": {
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "valeur": {},
+    "unite": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

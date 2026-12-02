@@ -4,13 +4,13 @@
 |---|---|
 | `class_diagram.puml` / `.png` | Full UML class diagram (all attributes and main methods) |
 | `sequence_decision_cycle.puml` / `.png` | Sequence diagram of one full decision cycle: measure, state update, knowledge base query, utilities, Nash split, plan to the actuator, consensus `loop` with the `alt` convergence / timeout |
+| `mqtt_specification.md` | MQTT specification: topic tree, QoS, retained, wildcards, Last Will, payload per topic |
+| `message.schema.json` | JSON schema of every payload (generated from `sim/message.py`) |
 | `sequence_agent_failure.puml` / `.png` | Error case: an agent disconnects during the consensus (Last Will, neighbours keep an anchor, actuator watchdog fallback, recovery) |
-
-A compact version for the two columns of the IEEE article is in `docs/article/figures/`.
 
 The diagrams are drawn from the code: `tests/test_design_docs.py` fails if a class or a method of the
 full diagram does not exist in the repository, or if a topic, QoS or retained flag drawn in a sequence
-diagram differs from `sim/topics.py`.
+diagram or written in the MQTT specification differs from `sim/topics.py`.
 
 ## Regenerate the images
 
@@ -19,7 +19,6 @@ PlantUML needs Java and Graphviz (`brew install graphviz`; Java is already neede
 ```bash
 curl -L -o plantuml.jar https://github.com/plantuml/plantuml/releases/download/v1.2024.7/plantuml-1.2024.7.jar
 java -DPLANTUML_LIMIT_SIZE=16384 -jar plantuml.jar -tpng -Sdpi=110 docs/design/class_diagram.puml
-java -DPLANTUML_LIMIT_SIZE=16384 -jar plantuml.jar -tpng -Sdpi=200 docs/article/figures/class_diagram_article.puml
 java -DPLANTUML_LIMIT_SIZE=16384 -jar plantuml.jar -tpng -Sdpi=140 docs/design/sequence_decision_cycle.puml docs/design/sequence_agent_failure.puml
 ```
 

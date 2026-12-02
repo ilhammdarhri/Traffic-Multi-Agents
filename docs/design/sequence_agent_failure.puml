@@ -45,7 +45,6 @@ loop every second
   AC -> AC : tick(): no valid plan for 3 cycles (270 s)?
 end
 AC -> AC : set_plan(fallback 50 s avenue / 30 s side), fallback_active = true
-AC -> B : PUBLISH traffic/carrefour2/signal/etat (QoS 1, retained)
 
 == Recovery ==
 C2 -> B : CONNECT again, PUBLISH sma/agent/ia-carrefour2/statut = "online" (retained)
